@@ -504,7 +504,7 @@
       mpWa:"Envoyer le reçu (image avec code QR)", mpGo:"Enregistrer le paiement", mePaid:"Paiements reçus — touchez « Reçu » pour le renvoyer", meRcLast:"Renvoyer le dernier reçu", rcBtn:"Reçu", meNotes:"Notes et présence",
       fullName:"Nom complet", phone:"Téléphone de l'élève", parent:"Parent / tuteur", parentPhone:"Téléphone du parent", classe:"Classe",
       trimNow:"Trimestre en cours", trimStart:"Entré(e) au trimestre", entree:"Date d'entrée", statut:"Statut", noteLbl:"Remarque", exLbl:"Ne paie pas (ancien élève, classe du week-end…)", del:"Supprimer cet élève",
-      delSure:"Supprimer définitivement {n} ? Ses paiements restent dans les finances.", needNom:"Écrivez le nom de l'élève.",
+      delSure:"Supprimer définitivement {n} ?", needNom:"Écrivez le nom de l'élève.",
       tuition:"Scolarité", oneTime:"une fois", due:"Dû", paid:"Payé", rest:"Reste", total:"Total", upToDate:"À jour ✔", owes:"Doit {m}",
       noPay:"Aucun paiement.", noNotes:"Aucune note.", stats:"Moyenne T{t} : {m} · Présences : {p} · Absences : {a}",
       receipt:"Reçu {s}\nÉlève : {n}\nPaiement : {p}\nMontant : {m}\nReste à payer : {r}\nMerci.",
@@ -558,7 +558,7 @@
       mpWa:"Send the receipt (image with QR code)", mpGo:"Save the payment", mePaid:"Payments received — tap « Receipt » to send it again", meRcLast:"Send the last receipt again", rcBtn:"Receipt", meNotes:"Marks and attendance",
       fullName:"Full name", phone:"Student phone", parent:"Parent / guardian", parentPhone:"Parent phone", classe:"Class",
       trimNow:"Current term", trimStart:"Joined in term", entree:"Date joined", statut:"Status", noteLbl:"Remark", exLbl:"Does not pay (returning student, weekend class…)", del:"Delete this student",
-      delSure:"Delete {n} for good? Their payments stay in the finances.", needNom:"Type the student's name.",
+      delSure:"Delete {n} for good?", needNom:"Type the student's name.",
       tuition:"Tuition", oneTime:"once", due:"Due", paid:"Paid", rest:"Left", total:"Total", upToDate:"Up to date ✔", owes:"Owes {m}",
       noPay:"No payment.", noNotes:"No marks.", stats:"Average T{t}: {m} · Present: {p} · Absent: {a}",
       receipt:"Receipt {s}\nStudent: {n}\nPayment: {p}\nAmount: {m}\nLeft to pay: {r}\nThank you.",
@@ -2150,6 +2150,15 @@
     const e = ELEVES.find(x => x.id === CUR_EL); if(!e) return;
     if(!askCode()) return;
     if(!confirm(fmt(t("delSure"), { n:e.nom }))) return;
+    /* Fiche en double : ses paiements peuvent être effacés avec elle (sinon l'argent est compté deux fois).
+       « Annuler » garde l'argent dans les finances : c'est le choix sans risque. */
+    const pays = MOUVS.filter(m => m.type === "recette" && m.eleveId === e.id), tot = pays.reduce((s2, m) => s2 + num(m.montant), 0);
+    if(pays.length && confirm(LANG === "fr"
+        ? "Effacer AUSSI ses paiements (" + money(tot) + ") ?\n\nOK = fiche en double, on efface l'argent compté en trop.\nAnnuler = l'argent a vraiment été reçu, on le garde."
+        : "ALSO delete the payments (" + money(tot) + ")?\n\nOK = duplicate record, remove the money counted twice.\nCancel = the money was really received, keep it.")){
+      pays.forEach(m => remove(doc(db, "ecoles", UID, "mouvements", m.id)));
+      MOUVS = MOUVS.filter(m => !pays.includes(m));
+    }
     ELEVES = ELEVES.filter(x => x.id !== e.id); remove(doc(db, "ecoles", UID, "eleves", e.id));
     $("m-eleve").hidden = true; CUR_EL = null; renderAll();
   });
