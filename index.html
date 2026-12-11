@@ -284,6 +284,9 @@
     color:var(--muted); font-size:12px; font-weight:700; font-family:var(--sans); cursor:pointer; line-height:1.4; }
   .types button.on{ background:var(--gold); color:#141310; border-color:var(--gold); }
   .types .ic{ display:block; font-size:19px; margin-bottom:3px; }
+  .rcv-chips{ display:flex; gap:8px; margin-top:4px; }
+  .rcv-chips button{ flex:1; padding:13px 4px; border-radius:10px; border:1px solid var(--line2); background:transparent; color:var(--muted); font-family:var(--sans); font-size:14px; font-weight:700; }
+  .rcv-chips button.on{ background:var(--gold); border-color:var(--gold); color:#141310; }
   .seg.big{ width:100%; }
   .seg.big button{ flex:1; padding:14px 4px; font-size:14px; letter-spacing:0; }
   .phl{ display:inline-flex; flex-wrap:wrap; gap:6px; align-items:center; justify-content:flex-end; }
@@ -1794,11 +1797,12 @@
       <label data-i18n="phoneWa">Téléphone / WhatsApp</label>
       <input id="cf-new-phone" type="tel" data-i18n-ph="newPhonePh" placeholder="+220 …">
       <label data-i18n="receivedLabel">Reçu de la cliente</label>
-      <select id="cf-recu">
-        <option value="tissu" data-i18n="rcvFabric">tissu</option>
-        <option value="materiel" data-i18n="rcvMaterial">matériel</option>
-        <option value="vetement" data-i18n="rcvGarment">vêtement</option>
-      </select>
+      <div class="rcv-chips" id="cf-recu-chips">
+        <button type="button" data-r="tissu" class="on" data-i18n="rcvFabric">tissu</button>
+        <button type="button" data-r="materiel" data-i18n="rcvMaterial">matériel</button>
+        <button type="button" data-r="vetement" data-i18n="rcvGarment">vêtement</button>
+      </div>
+      <input id="cf-recu" type="hidden" value="tissu">
       <label data-i18n="artsTitle">Articles de la commande (facture détaillée)</label>
       <div id="cf-arts"></div>
       <button type="button" class="ghost" id="cf-art-add" data-i18n="cfArtAdd">＋ Ajouter un article</button>
@@ -6983,7 +6987,7 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
     if(!isPz(o) && Array.isArray(o.articles) && o.articles.length>1){
       o.articles.forEach(a=>row(String(a.nom||"—").slice(0,60), money(Number(a.prix)||0)));
     } else row(t("tkItem"), String((isPz(o)?o.resume:o.article)||"—").slice(0,60));
-    if(!isPz(o) && o.recu) row(t("tkDeposit"), t(o.recu==="materiel" ? "rcvMaterial" : (o.recu==="vetement" ? "rcvGarment" : "rcvFabric")));
+    if(!isPz(o) && o.recu) row(t("tkDeposit"), recuLabel(o.recu, t));
     const dl=o.livraison||o.retrait; if(dl) row(t("tkDate"), fmtDate(dl, LANG_UI));
     remiseRows(o).forEach(r=>row(r[0], r[1]));
     if(o.prix||o.prix===0) row(t("tkTotal"), money(o.prix));
@@ -7155,7 +7159,7 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
       } else { const p=pt||pm; phThumb(bx, p, ()=>onDel(p)); }
     });
     ["tissu","modele"].forEach(role=>{
-      const lb=document.createElement("label"); const inp=document.createElement("input"); inp.type="file"; inp.accept="image/*";
+      const lb=document.createElement("label"); const inp=document.createElement("input"); inp.type="file"; inp.accept="image/*"; inp.multiple=true;   // plusieurs tissus / plusieurs modèles d'un coup
       // pas de « capture » : le téléphone propose l'appareil photo OU la galerie (tissu reçu par WhatsApp)
       const sp=document.createElement("span"); sp.textContent=t(role==="tissu"?"phArtFab":"phArtMod");
       inp.addEventListener("change", e=>onAdd(role, e.target.files, inp));
@@ -7259,6 +7263,19 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
       await savePhotos(ORDID, list, $("c-ph-msg")); renderCmdPhotos(ORDID);
     });
   });
+
+  // =================== REÇU DE LA CLIENTE : un ou plusieurs choix ("tissu,materiel") ===================
+  const RCV_KEYS={ tissu:"rcvFabric", materiel:"rcvMaterial", vetement:"rcvGarment" };
+  function recuList(v){ const l=String(v||"").split(",").filter(x=>RCV_KEYS[x]); return l.length ? l : ["tissu"]; }
+  function recuLabel(v, tr){ return recuList(v).map(x=>tr(RCV_KEYS[x])).join(" + "); }
+  function setRecu(v){
+    const l=recuList(v); $("cf-recu").value=l.join(",");
+    document.querySelectorAll("#cf-recu-chips button").forEach(b=>{ const on=l.indexOf(b.dataset.r)>-1; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+  }
+  document.querySelectorAll("#cf-recu-chips button").forEach(b=>b.addEventListener("click", ()=>{
+    const l=Array.from(document.querySelectorAll("#cf-recu-chips button")).filter(x=>x===b ? !x.classList.contains("on") : x.classList.contains("on")).map(x=>x.dataset.r);
+    if(l.length) setRecu(l.join(","));   // il reste toujours au moins un choix
+  }));
 
   // =================== COMMANDE DÉTAILLÉE : articles, état par vêtement ===================
   function todayISO(){ const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
@@ -8176,7 +8193,7 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
       });
       $("c-phone").appendChild(eb); }
     $("c-type").textContent = t(typeKey(o.type || "confection"));
-    $("c-recu").textContent = t(o.recu==="materiel" ? "rcvMaterial" : (o.recu==="vetement" ? "rcvGarment" : "rcvFabric"));
+    $("c-recu").textContent = recuLabel(o.recu, t);
     $("c-article").textContent = o.article || "—";
     if(o.prix || o.prix===0){
       const rr=remiseRows(o);
@@ -8273,7 +8290,7 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
     const base = (st==="recu" && o.type==="pap") ? "mRecuPap" : msgKey(st);
     let msg = tm(base)
       .replace("{nom}", o.clienteName||"")
-      .replace("{recu}", tm(o.recu==="materiel" ? "rcvMaterial" : (o.recu==="vetement" ? "rcvGarment" : "rcvFabric")))
+      .replace("{recu}", recuLabel(o.recu, tm))
       .replace("{article}", artMsg(o.article))
       .replace("{boutique}", (BOUTIQUE && BOUTIQUE.name) || "");
     if(st==="recu"){
@@ -8457,7 +8474,7 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
     if(!editingOrd){
       $("cf-title").textContent=t("newOrderTitle");
       $("cf-article").value=""; $("cf-prix").value=""; $("cf-notes").value="";
-      $("cf-recu").value="tissu"; $("cf-liv").value="";
+      setRecu("tissu"); $("cf-liv").value="";
       $("cf-new-name").value=""; $("cf-new-phone").value="";
       $("cf-avance").value=""; $("cf-av-box").hidden=false; $("cf-remise").value="";
       buildArtRows([{ nom:"", prix:"" }]);
@@ -8481,7 +8498,7 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
     const sel=$("cf-cliente");
     if(o.clienteId) sel.value=o.clienteId;
     toggleNewCliente();
-    $("cf-recu").value=o.recu||"tissu";
+    setRecu(o.recu);
     $("cf-article").value=o.article||"";
     $("cf-prix").value=(o.prix||o.prix===0)?o.prix:"";
     $("cf-liv").value=o.livraison||"";
@@ -10471,7 +10488,7 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
       }
       if(r.avance!==undefined) $("cf-avance").value=r.avance;
       if(r.livraison) $("cf-liv").value=r.livraison;
-      if(r.recu) $("cf-recu").value=r.recu;
+      if(r.recu) setRecu(r.recu);
       if(r.notes){ const n=$("cf-notes"); n.value=((n.value||"")+" "+r.notes).trim(); }
       if(r.mesures){ const merged=Object.assign({}, currentMesuresFromForm("cm-"), mesFromU(r.mesures)); buildCmdGrid(merged);
         Object.keys(r.mesures).forEach(k=>{ const el=$("cm-"+k); if(el) el.classList.add("dict-hit"); }); }
