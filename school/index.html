@@ -1588,26 +1588,30 @@
     $("mp-poste").onchange = upd; upd();
     $("mp-msg").textContent = ""; $("me-payform").hidden = false; $("mp-amt").focus();
   });
+  /* Répartition du plus ancien au plus récent : frais uniques, puis trimestre par trimestre (scolarité d'abord). */
+  function payAuto(e, amt, ms){
+    const open = duesOf(e).filter(x => x.reste > 0).sort((a, b) => a.trim - b.trim || (a.poste === "scol" ? -1 : 0) - (b.poste === "scol" ? -1 : 0));
+    let left = amt; const R = nextReceipt(), grp = [];
+    open.forEach((x, i) => {
+      if(left <= 0) return;
+      const part = (i === open.length - 1) ? left : Math.min(left, x.reste);
+      left -= part;
+      const id = newId("pay-"), lbl = postLabel(x);
+      const rec = { type:"recette", source:"scolarite", eleveId:e.id, eleveNom:e.nom, poste:x.poste, posteNom:lbl, trim:x.trim, montant:part,
+                    label: fmt(t("recScol"), { n:e.nom, p:lbl }), ms, recu:R.id, recuNo:R.no };
+      MOUVS.push(Object.assign({ id }, rec)); save(doc(db, "ecoles", UID, "mouvements", id), rec, false);
+      grp.push(rec);
+    });
+    return grp;
+  }
   $("mp-go").addEventListener("click", () => {
     const e = ELEVES.find(x => x.id === CUR_EL); if(!e) return;
     const D = duesOf(e), amt = num($("mp-amt").value);
     if(amt <= 0){ $("mp-msg").textContent = t("needAmt"); return; }
     if($("mp-poste").value === "auto"){
-      /* Répartition du plus ancien au plus récent : frais uniques, puis trimestre par trimestre (scolarité d'abord). */
-      const open = D.filter(x => x.reste > 0).sort((a, b) => a.trim - b.trim || (a.poste === "scol" ? -1 : 0) - (b.poste === "scol" ? -1 : 0));
-      const tot = open.reduce((s, x) => s + x.reste, 0);
+      const tot = D.reduce((s, x) => s + x.reste, 0);
       if(amt > tot && !confirm(fmt(t("tooMuch"), { m:money(tot) }))) return;
-      let left = amt; const lines = [], now = Date.now(), R = nextReceipt(), grp = [];
-      open.forEach((x, i) => {
-        if(left <= 0) return;
-        const part = (i === open.length - 1) ? left : Math.min(left, x.reste);
-        left -= part;
-        const id = newId("pay-"), lbl = postLabel(x);
-        const rec = { type:"recette", source:"scolarite", eleveId:e.id, eleveNom:e.nom, poste:x.poste, posteNom:lbl, trim:x.trim, montant:part,
-                      label: fmt(t("recScol"), { n:e.nom, p:lbl }), ms:now, recu:R.id, recuNo:R.no };
-        MOUVS.push(Object.assign({ id }, rec)); save(doc(db, "ecoles", UID, "mouvements", id), rec, false);
-        grp.push(rec);
-      });
+      const grp = payAuto(e, amt, Date.now());
       $("me-payform").hidden = true; renderAll();
       if($("mp-wa").checked) showReceipt(e, grp);
       return;
@@ -2078,10 +2082,11 @@
   $("e-scanrc").addEventListener("click", () => openScanner("recu"));
 
   $("e-new").addEventListener("click", () => openForm(null));
-  /* Lien de saisie préparé : …/school/#ajout=<JSON en base64url> {nom, phone, parent, parentPhone, classe, note, paye}.
+  /* Lien de saisie préparé : …/school/#ajout=<JSON en base64url> {nom, phone, parent, parentPhone, classe, note, paye, date, paiements:[{date, montant}]}.
      Ouvre la fiche « Nouvel élève » pré-remplie ; rien n'est enregistré sans « Enregistrer ».
-     Après l'enregistrement, le formulaire de paiement s'ouvre avec le montant « paye » (à confirmer). */
-  let PEND_PAY = 0;
+     Après l'enregistrement, le formulaire de paiement s'ouvre avec le montant « paye » (à confirmer).
+     « paiements » : versements déjà reçus, affichés dans la fiche puis enregistrés à leur date avec « Enregistrer ». */
+  let PEND_PAY = 0, PEND_LIST = [];
   function prefillFromLink(){
     const m = /[#&]ajout=([^&]+)/.exec(location.hash || ""); if(!m || !ECOLE) return;
     let d; try { d = JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, "+").replace(/_/g, "/"))))); } catch(_){ return; }
@@ -2091,9 +2096,14 @@
     $("ef-parent").value = d.parent || ""; $("ef-pphone").value = d.parentPhone || ""; $("ef-note").value = d.note || "";
     if(d.classe){ const c = classes().find(x => clsName(x).toLowerCase().includes(String(d.classe).toLowerCase())); if(c) $("ef-classe").value = c.id; }
     PEND_PAY = num(d.paye);
+    if(d.date) $("ef-date").value = d.date;
+    PEND_LIST = (Array.isArray(d.paiements) ? d.paiements : []).filter(p => p && num(p.montant) > 0 && /^\d{4}-\d{2}-\d{2}$/.test(p.date));
+    if(PEND_LIST.length) $("ef-msg").textContent = (LANG === "fr" ? "« Enregistrer » inscrit aussi ces paiements : " : "“Save” also records these payments: ")
+      + PEND_LIST.map(p => money(num(p.montant)) + " (" + p.date.split("-").reverse().join("/") + ")").join(" + ");
   }
   $("me-edit").addEventListener("click", () => openForm(CUR_EL));
   function openForm(id){
+    PEND_PAY = 0; PEND_LIST = [];
     const e = id ? ELEVES.find(x => x.id === id) : null;
     CUR_EL = id; $("m-eleve").hidden = false; $("me-view").hidden = true; $("me-form").hidden = false;
     $("me-title").textContent = e ? e.nom : t("eNew");
@@ -2117,11 +2127,21 @@
                 classeId:$("ef-classe").value, trim:Math.max(start, num($("ef-trim").value) || 1), startTrim:start,
                 entreeMs: new Date(($("ef-date").value || ymd()) + "T12:00:00").getTime(), statut:$("ef-st").value, note:$("ef-note").value.trim(),
                 exempt:[...$("ef-ex").querySelectorAll("input:checked")].map(x => x.value) };
+    /* Lien préparé touché deux fois : ne pas créer un doublon ni recompter l'argent. */
+    if(!CUR_EL && PEND_LIST.length){
+      const same = ELEVES.find(x => String(x.nom || "").trim().toLowerCase() === nom.toLowerCase());
+      if(same){ PEND_LIST = []; openEleve(same.id); toast(LANG === "fr" ? "Cet élève est déjà enregistré." : "This student is already saved."); return; }
+    }
     const id = CUR_EL || newId("el-");
     if(!CUR_EL) d.createdMs = Date.now();
     const i = ELEVES.findIndex(x => x.id === id);
     if(i >= 0) ELEVES[i] = Object.assign({}, ELEVES[i], d); else ELEVES.push(Object.assign({ id }, d));
     save(doc(db, "ecoles", UID, "eleves", id), d);
+    if(PEND_LIST.length){
+      const el = ELEVES.find(x => x.id === id);
+      PEND_LIST.slice().sort((a, b) => a.date.localeCompare(b.date)).forEach(p => payAuto(el, num(p.montant), new Date(p.date + "T12:00:00").getTime()));
+      PEND_LIST = [];
+    }
     openEleve(id); renderAll();
     if(PEND_PAY > 0){ const amt = PEND_PAY; PEND_PAY = 0;
       setTimeout(() => { $("me-pay").click(); if($("mp-poste").querySelector('option[value="auto"]')) $("mp-poste").value = "auto"; $("mp-amt").value = amt; }, 300); }
