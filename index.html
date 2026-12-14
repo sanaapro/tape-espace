@@ -5263,6 +5263,22 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
     setTimeout(()=>{ f.classList.add("pop"); setTimeout(()=>f.classList.remove("pop"), 450); }, 1300);
     COF_IN=part; COF_IN_E=(pe==null?part:pe); COF_IN_S=ps||0; setTimeout(()=>openCoffre(5000), 1500);
   }
+  // Un dépôt noté par erreur s'efface avec la croix (code propriétaire demandé)
+  function depotLigne(v, champ, loc, L){
+    return '<div class="mline"><span class="k">'+escH(new Date(v.ms).toLocaleDateString(loc)+" · "+new Date(v.ms).toLocaleTimeString(loc,{hour:"2-digit",minute:"2-digit"}))+'</span><span class="v">'+escH(money(v.montant))
+      +' <button type="button" class="cof-del" data-champ="'+champ+'" data-ms="'+Number(v.ms)+'" aria-label="'+escH(L("Effacer ce dépôt","Delete this deposit"))+'" style="margin-left:12px;width:auto;padding:4px 10px;background:none;border:1px solid var(--line);border-radius:8px;color:var(--warn);font-size:15px;cursor:pointer">✕</button></span></div>';
+  }
+  function depotWire(body, L){
+    body.querySelectorAll(".cof-del").forEach(b=>b.addEventListener("click", async ()=>{
+      const champ=b.getAttribute("data-champ"), ms=Number(b.getAttribute("data-ms"));
+      clearTimeout(COF_TIMER);
+      const vers=Array.isArray(BOUTIQUE[champ])?BOUTIQUE[champ]:[];
+      const i=vers.findIndex(v=>Number(v.ms)===ms);
+      if(i<0 || !confirm(L("Effacer ce dépôt de ","Delete this deposit of ")+money(vers[i].montant)+" ?") || !(await askCode())){ armClose(8000); return; }
+      saveCoffre({ [champ]: vers.filter((v,j)=>j!==i) }); armClose(8000);
+      cofToast("🗑️ "+L("Dépôt effacé.","Deposit deleted."));
+    }));
+  }
   function saveCoffre(ch){
     Object.assign(BOUTIQUE, ch);
     setDoc(doc(db,"boutiques",BID), ch, { merge:true }).catch(function(){});
@@ -5350,18 +5366,20 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
       +'<button class="ghost" type="button" id="cof-off" style="margin-top:8px;color:var(--muted)">'+escH(L("Désactiver le coffre","Turn off the vault"))+'</button></details>';
     if(coffreActif() && vers.length){
       h+='<div style="margin-top:10px;font-size:13px;color:var(--muted)">'+escH(L("Derniers dépôts","Last deposits"))+'</div>';
-      vers.slice().sort((a,b)=>(b.ms||0)-(a.ms||0)).slice(0,5).forEach(v=>{ h+='<div class="mline"><span class="k">'+escH(new Date(v.ms).toLocaleDateString(loc))+'</span><span class="v">'+escH(money(v.montant))+'</span></div>'; });
+      vers.slice().sort((a,b)=>(b.ms||0)-(a.ms||0)).slice(0,5).forEach(v=>{ h+=depotLigne(v, "coffreVers", loc, L); });
     }
     if(!coffreActif()) h='<div style="display:flex;gap:14px;align-items:center"><div style="flex:0 0 56px">'+COF_SAFE+'</div><div style="flex:1"><h2 style="margin:0">'+escH(L("Mon coffre","My vault"))+'</h2></div></div>'
       +'<button class="ghost" type="button" id="cof-on2" style="margin-top:10px">🔒 '+escH(L("Activer aussi mon épargne","Also turn on my savings"))+'</button>';
     h+=salSection(L, loc);
     body.innerHTML=h;
     salWire(L);
+    depotWire(body, L);
     if(!coffreActif()){ $("cof-on2").addEventListener("click", ()=>{ const d=new Date(); d.setHours(0,0,0,0); saveCoffre({ coffreActif:true, coffreDepuis:d.getTime() }); }); return; }
     let sel=pct; wire(p=>{ sel=p; });
     $("cof-custom").addEventListener("input", e=>{ sel=Math.min(100,Math.max(0,parseFloat(e.target.value)||0)); });
     $("cof-vers").addEventListener("click", ()=>{
-      const r=prompt(L("Combien avez-vous mis dans votre coffre ?","How much did you put in your vault?"), String(reste||duJour||""));
+      if(!reste && !confirm(L("Votre coffre est déjà à jour. Noter quand même un autre dépôt ?","Your vault is already up to date. Note another deposit anyway?"))) return;
+      const r=prompt(L("Combien avez-vous mis dans votre coffre ?","How much did you put in your vault?"), String(reste||""));
       const v=parseFloat(String(r||"").replace(/\s/g,"").replace(",","."));
       if(!(v>0)) return;
       COF_IN=0; saveCoffre({ coffreVers: vers.concat([{ ms:Date.now(), montant:Math.round(v) }]) }); armClose(4000);
@@ -5426,9 +5444,9 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
       +'<button class="ghost" type="button" id="sal-off" style="margin-top:8px;color:var(--muted)">'+escH(L("Désactiver le compartiment Salaires","Turn off the Wages compartment"))+'</button></details>';
     if(vers.length){
       h+='<div style="margin-top:10px;font-size:13px;color:var(--muted)">'+escH(L("Derniers versements","Last deposits"))+'</div>';
-      vers.slice().sort((a,b)=>(b.ms||0)-(a.ms||0)).slice(0,5).forEach(v=>{ h+='<div class="mline"><span class="k">'+escH(new Date(v.ms).toLocaleDateString(loc))+'</span><span class="v">'+escH(money(v.montant))+'</span></div>'; });
+      vers.slice().sort((a,b)=>(b.ms||0)-(a.ms||0)).slice(0,5).forEach(v=>{ h+=depotLigne(v, "salVers", loc, L); });
     }
-    SAL_RESTE=reste||duJour;
+    SAL_RESTE=reste;
     return h+'</div>';
   }
   let SAL_RESTE=0;
@@ -5436,6 +5454,7 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
     const on=$("sal-on"); if(on){ on.addEventListener("click", ()=>salActivate()); return; }
     if(!$("sal-vers")) return;
     $("sal-vers").addEventListener("click", ()=>{
+      if(!SAL_RESTE && !confirm(L("Le compte Salaires est déjà à jour. Noter quand même un autre versement ?","The Wages account is already up to date. Note another deposit anyway?"))) return;
       const r=prompt(L("Combien avez-vous versé sur le compte Salaires ?","How much did you deposit on the Wages account?"), String(SAL_RESTE||""));
       const v=parseFloat(String(r||"").replace(/\s/g,"").replace(",","."));
       if(!(v>0)) return;
