@@ -5783,7 +5783,20 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
         td.innerHTML = escH(t("ptIn2")+" "+hhmm(recs[0].arriveeMs)) + (last.departMs ? " → "+escH(t("ptOut2")+" "+hhmm(last.departMs)) : ' · <span class="here">'+escH(t("ptHere"))+'</span>');
       }
       td.style.cursor="pointer"; td.addEventListener("click", ()=>setTab("pointage"));
-      el.appendChild(l3); el.appendChild(cb);
+      const sb=document.createElement("button"); sb.className="ghost"; sb.textContent=LANG_UI==="en"?"✏️ Change salary":"✏️ Modifier le salaire"; sb.style.marginTop="8px";
+      sb.addEventListener("click", async ()=>{
+        if(!await askCode()) return;
+        const v=prompt((LANG_UI==="en"?"New monthly salary for ":"Nouveau salaire par mois de ")+(x.nom||""), String(Number(x.salaire)||0));
+        if(v===null) return;
+        const n=Number(v.replace(/\s/g,"").replace(",","."));
+        if(!v.trim() || !isFinite(n) || n<0){ alert(LANG_UI==="en"?"Type the salary in figures only, for example 5000.":"Tapez le salaire en chiffres seulement, par exemple 5000."); return; }
+        const avant=x.salaire;
+        x.salaire=n; renderLists();
+        setDoc(doc(db,"boutiques",BID,"salaries",x.id), { salaire:n, updatedAt:serverTimestamp() }, { merge:true }).catch(function(e){
+          x.salaire=avant; renderLists(); alert(t("ptSaveFail").replace("{e}", (e && (e.code||e.message)) || "?"));
+        });
+      });
+      el.appendChild(l3); el.appendChild(cb); el.appendChild(sb);
       const rm=document.createElement("button"); rm.className="rm"; rm.textContent=t("remove");
       rm.addEventListener("click", async ()=>{
         if(!await askCode()) return;
