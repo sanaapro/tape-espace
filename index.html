@@ -1807,6 +1807,10 @@
       <div id="cf-arts"></div>
       <button type="button" class="ghost" id="cf-art-add" data-i18n="cfArtAdd">＋ Ajouter un article</button>
       <div class="pz-tot"><span data-i18n="cfTotal">Total commande</span><b id="cf-total">0</b></div>
+      <div id="cf-rem-box">
+        <label data-i18n="discountOpt">Réduction accordée (optionnel)</label>
+        <input id="cf-remise" type="number" step="1" min="0" inputmode="decimal" placeholder="0">
+      </div>
       <div class="pz-tot" id="cf-net-row" hidden><span data-i18n="netPrice">Prix final</span><b id="cf-net">0</b></div>
       <input id="cf-article" type="hidden"><input id="cf-prix" type="hidden">
       <div id="cf-av-box">
@@ -1816,10 +1820,6 @@
       <div class="mgrid">
         <div><label data-i18n="depotLabel">Date de dépôt</label><input id="cf-depot" type="date"></div>
         <div><label data-i18n="deliveryOpt">Date de livraison (optionnel)</label><input id="cf-liv" type="date"></div>
-      </div>
-      <div id="cf-rem-box">
-        <label data-i18n="discountOpt">Réduction accordée (optionnel)</label>
-        <input id="cf-remise" type="number" step="1" min="0" inputmode="decimal" placeholder="0">
       </div>
       <details id="cf-more" class="cf-more">
       <summary data-i18n="cfMore">Plus d'options</summary>
