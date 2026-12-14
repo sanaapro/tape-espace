@@ -5734,7 +5734,9 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
         if(!await askCode()) return;
         const v=prompt(t("fPayAsk").replace("{n}", nom).replace("{m}", mois), String(x.reste)); if(v===null) return;
         const amt=parseFloat(String(v).replace(/\s/g,"").replace(",", ".")); if(isNaN(amt) || amt<=0){ alert(t("amountRequired")); return; }
-        addMouv("depense","general",amt, t("fSalLabel")+" — "+nom+" — "+mois, { categorie:t("catSalaires"), salId:x.sx.id, mois:x.mk });
+        // compté dans les comptes du mois du salaire (dernier jour, midi) ; msReel garde le vrai jour du paiement
+        addMouv("depense","general",amt, t("fSalLabel")+" — "+nom+" — "+mois+L(" (payé le "," (paid on ")+new Date().toLocaleDateString(loc)+")", { categorie:t("catSalaires"), salId:x.sx.id, mois:x.mk, ms:new Date(y,m,0,12).getTime(), msReel:Date.now() });
+        MOUV.sort((u,w)=>(Number(w.ms)||0)-(Number(u.ms)||0));
         renderFinances(); renderWageRecap();
       });
       const d=document.createElement("button"); d.type="button"; d.textContent=L("✓ Déjà payé","✓ Already paid");
