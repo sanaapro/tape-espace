@@ -5713,6 +5713,28 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
     });
     return out.sort((a,b)=>a.mk<b.mk?-1:a.mk>b.mk?1:0);
   }
+  // Jour limite de paie, choisi par chaque atelier : « au plus tard le N du mois suivant » (5 au départ)
+  function salJour(){ const n=Math.round(Number(BOUTIQUE && BOUTIQUE.salJour)); return n>=1 && n<=28 ? n : 5; }
+  function salLimite(mk){ const [y,m]=mk.split("-").map(Number); return new Date(y, m, salJour(), 23, 59, 59, 999); }
+  function renderSalJour(){
+    const anchor=$("sr-list"); if(!anchor) return;
+    let el=document.getElementById("sal-jour");
+    if(!el){ el=document.createElement("div"); el.id="sal-jour"; anchor.parentNode.insertBefore(el, anchor); }
+    el.hidden=isMgr(); el.innerHTML=""; if(el.hidden) return;
+    const L=(fr,en)=>LANG_UI==="en"?en:fr;
+    const lab=document.createElement("label"); lab.textContent=L("📅 Salaires payés au plus tard le … du mois suivant","📅 Wages paid at the latest on day … of the next month");
+    const sel=document.createElement("select");
+    for(let n=1;n<=28;n++){ const o=document.createElement("option"); o.value=n; o.textContent=L("le ","day ")+n; sel.appendChild(o); }
+    sel.value=salJour();
+    sel.addEventListener("change", async ()=>{
+      const n=Number(sel.value), avant=salJour();
+      if(!await askCode()){ sel.value=avant; return; }
+      if(BOUTIQUE) BOUTIQUE.salJour=n;
+      setDoc(doc(db,"boutiques",BID), { salJour:n, updatedAt:serverTimestamp() }, { merge:true }).catch(function(e){ if(BOUTIQUE) BOUTIQUE.salJour=avant; renderFinances(); renderWageRecap(); alert(t("ptSaveFail").replace("{e}", (e&&(e.code||e.message))||"?")); });
+      renderFinances(); renderWageRecap();
+    });
+    el.appendChild(lab); el.appendChild(sel);
+  }
   function renderImpayes(id, avant){
     const anchor=$(avant); if(!anchor) return;
     let box=document.getElementById(id);
@@ -5720,14 +5742,19 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
     box.innerHTML="";
     const list=isMgr()?[]:impayes(); box.hidden=!list.length; if(!list.length) return;
     const L=(fr,en)=>LANG_UI==="en"?en:fr, loc=LANG_UI==="en"?"en-GB":"fr-FR";
-    box.style.cssText="border:2px solid #E5533D;background:rgba(229,83,61,.12);border-radius:14px;padding:12px;margin:10px 0";
-    const tt=document.createElement("div"); tt.style.cssText="font-weight:700;color:#E5533D;font-size:16px";
-    tt.textContent="⚠️ "+L("Salaires impayés : ","Unpaid wages: ")+money(list.reduce((a,x)=>a+x.reste,0)); box.appendChild(tt);
-    list.forEach(x=>{
+    box.style.cssText="";
+    const now=Date.now();
+    [true,false].forEach(retard=>{
+    const part=list.filter(x=>(salLimite(x.mk).getTime()<now)===retard); if(!part.length) return;
+    const col=retard?"#E5533D":"#E0A526";
+    const grp=document.createElement("div"); grp.style.cssText="border:2px solid "+col+";background:"+(retard?"rgba(229,83,61,.12)":"rgba(224,165,38,.10)")+";border-radius:14px;padding:12px;margin:10px 0";
+    const tt=document.createElement("div"); tt.style.cssText="font-weight:700;font-size:16px;color:"+col;
+    tt.textContent=(retard?"⚠️ "+L("Salaires impayés : ","Unpaid wages: "):"🕓 "+L("Salaires à payer : ","Wages to pay: "))+money(part.reduce((a,x)=>a+x.reste,0)); grp.appendChild(tt);
+    part.forEach(x=>{
       const [y,m]=x.mk.split("-").map(Number), mois=new Date(y,m-1,1).toLocaleDateString(loc,{month:"long",year:"numeric"}), nom=x.sx.nom||"—";
       const r=document.createElement("div"); r.style.cssText="border-top:1px solid var(--line);margin-top:10px;padding-top:10px";
       const a=document.createElement("div"); a.style.fontWeight="700"; a.textContent=nom+" · "+money(x.reste); r.appendChild(a);
-      const b=document.createElement("div"); b.style.cssText="color:#E5533D;font-size:13px"; b.textContent=L("Salaire impayé — ","Unpaid salary — ")+mois+(x.partiel?L(" (payé en partie)"," (partly paid)"):""); r.appendChild(b);
+      const b=document.createElement("div"); b.style.cssText="font-size:13px;color:"+col; b.textContent=(retard?L("Salaire impayé — ","Unpaid salary — ")+mois:L("Salaire de ","Salary for ")+mois+L(" — avant le "," — pay by ")+salLimite(x.mk).toLocaleDateString(loc,{day:"numeric",month:"long"}))+(x.partiel?L(" (payé en partie)"," (partly paid)"):""); r.appendChild(b);
       const acts=document.createElement("div"); acts.className="pz-acts";
       const p=document.createElement("button"); p.type="button"; p.textContent=L("💵 Payer","💵 Pay");
       p.addEventListener("click", async ()=>{
@@ -5735,7 +5762,7 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
         const v=prompt(t("fPayAsk").replace("{n}", nom).replace("{m}", mois), String(x.reste)); if(v===null) return;
         const amt=parseFloat(String(v).replace(/\s/g,"").replace(",", ".")); if(isNaN(amt) || amt<=0){ alert(t("amountRequired")); return; }
         // dépense comptée le jour du paiement (caisse d'aujourd'hui) ; « mois » dit quel salaire est réglé
-        addMouv("depense","general",amt, t("fSalLabel")+" — "+nom+" — "+mois+L(" (en retard)"," (late)"), { categorie:t("catSalaires"), salId:x.sx.id, mois:x.mk });
+        addMouv("depense","general",amt, t("fSalLabel")+" — "+nom+" — "+mois+(retard?L(" (en retard)"," (late)"):""), { categorie:t("catSalaires"), salId:x.sx.id, mois:x.mk });
         renderFinances(); renderWageRecap();
       });
       const d=document.createElement("button"); d.type="button"; d.textContent=L("✓ Déjà payé","✓ Already paid");
@@ -5746,7 +5773,9 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
         setDoc(doc(db,"boutiques",BID,"salaries",x.sx.id), { regle:rg, updatedAt:serverTimestamp() }, { merge:true }).catch(function(e){ delete x.sx.regle[x.mk]; renderFinances(); renderWageRecap(); alert(t("ptSaveFail").replace("{e}", (e&&(e.code||e.message))||"?")); });
         renderFinances(); renderWageRecap();
       });
-      acts.appendChild(p); acts.appendChild(d); r.appendChild(acts); box.appendChild(r);
+      acts.appendChild(p); acts.appendChild(d); r.appendChild(acts); grp.appendChild(r);
+    });
+    box.appendChild(grp);
     });
   }
   function renderWages(){
@@ -6810,7 +6839,7 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
     const box=$("sr-list"); if(!box) return;
     if(!$("sr-month").value) $("sr-month").value=monthKey(Date.now());
     const mk=srMonth(); box.innerHTML="";
-    try{ renderImpayes("imp-staff","sr-list"); }catch(e){ console.error(e); }
+    try{ renderSalJour(); renderImpayes("imp-staff","sr-list"); }catch(e){ console.error(e); }
     let due=0, adv=0, left=0;
     SALARIES.forEach(sx=>{
       const sal=salaireDu(sx, mk), a=advancesOf(sx.id, mk);
