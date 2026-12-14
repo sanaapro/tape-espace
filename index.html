@@ -4459,6 +4459,7 @@
         if(k==="rouleau"){ if(!a.entame && qv>(Number(a.longueur)||0)+1e-9){ alert(t("fabTooMuch").replace("{n}", fmtL(a.longueur)+" "+u)); return; } }
         else if(qv>(Number(a.qte)||0)){ alert(t("notEnoughStock")); return; }
         const brut=Math.round((Number(a.prix)||0)*qv);
+        pctSync(rmi, brut);
         const rv=parseFloat(String(rmi.value||"").replace(",", "."));
         const remise=(isNaN(rv)||rv<=0) ? 0 : Math.min(rv, brut);
         // Le manager ne peut accorder une réduction qu'avec le code du propriétaire
@@ -4494,6 +4495,10 @@
       });
       row.appendChild(inp); row.appendChild(rmi); row.appendChild(b);
       el.appendChild(row);
+      const brutNow=()=>Math.round((Number(a.prix)||0)*(parseFloat(String(inp.value||"").replace(",", "."))||0));
+      const pq=pctRemise(rmi, brutNow); rmi.pctBox=pq; el.appendChild(pq);
+      const majPct=()=>pctSync(rmi, brutNow());
+      inp.addEventListener("input", majPct); rmi.addEventListener("input", majPct); if(k==="rouleau") el.querySelectorAll(".fab-quick:not(.pct-rem) button").forEach(x=>x.addEventListener("click", majPct));
       // 🛒 Panier : la cliente prend plusieurs articles, on encaisse tout en une fois
       const ca=document.createElement("button"); ca.type="button"; ca.className="cartadd"; ca.textContent=t("cartAdd");
       ca.addEventListener("click", ()=>{
@@ -4707,6 +4712,7 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
         r.appendChild(nm); r.appendChild(pr); r.appendChild(x); list.appendChild(r);
       });
       const brut=L.reduce((s,l)=>s+l.brut,0);
+      pctSync(rmi, brut);
       const rv=parseFloat(String(rmi.value||"").replace(",", "."));
       const remise=(isNaN(rv)||rv<=0) ? 0 : Math.min(rv, brut);
       tot.textContent = remise>0 ? money(brut)+" − "+money(remise)+" = "+money(brut-remise) : money(brut);
@@ -4729,7 +4735,7 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
       left.textContent=t("cartLeft").replace("{p}", money(pv)).replace("{r}", money(net-pv)); }
     rmi.addEventListener("input", ()=>{ draw(); drawPaid(); });
     pai.addEventListener("input", drawPaid);
-    bx.appendChild(lab); bx.appendChild(rmi); bx.appendChild(tot); bx.appendChild(labP); bx.appendChild(pai); bx.appendChild(cBox);
+    bx.appendChild(lab); bx.appendChild(pctRemise(rmi, ()=>cartLines().reduce((s,l)=>s+l.brut,0))); bx.appendChild(rmi); bx.appendChild(tot); bx.appendChild(labP); bx.appendChild(pai); bx.appendChild(cBox);
     const bt=document.createElement("div"); bt.className="sc-btns";
     const no=document.createElement("button"); no.type="button"; no.textContent=t("cartClear");
     no.addEventListener("click", ()=>{ if(!confirm(t("cartClearQ"))) return; CART=[]; paintCart(); close(); });
@@ -7407,9 +7413,33 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
     if(Array.isArray(o.articles) && o.articles.length) return o.articles.map(a=>Object.assign({}, a));
     return o.article ? [{ nom:o.article, prix:Number(o.prix)||0, etat:(o.statut==="pret"||o.statut==="livre")?"pret":"a_faire" }] : [];
   }
+  // ---- Réduction en % : un bouton calcule le montant ; taper un montant à la main reste possible ----
+  function pctRemise(input, base){
+    const box=document.createElement("div"); box.className="fab-quick pct-rem"; box.style.margin="6px 0";
+    const L=(fr,en)=>LANG_UI==="en"?en:fr;
+    const choisir=p=>{ const v=p ? String(Math.round(base()*p/100)) : ""; input.dataset.pct=p||""; input.value=v; input.dataset.auto=v;
+      input.dispatchEvent(new Event("input")); };
+    [5,10,15,20,25,50,0].forEach(p=>{ const b=document.createElement("button"); b.type="button"; b.dataset.p=p; b.textContent=p ? p+" %" : L("Autre %","Other %");
+      b.addEventListener("click", ()=>{
+        let n=p;
+        if(!n){ const r=prompt(L("Réduction de combien de % ?","How many % discount?"), ""); if(r===null) return; n=Number(String(r).replace("%","").replace(",",".")); if(!(n>0) || n>100) return; }
+        else if(Number(input.dataset.pct)===n) n=0;   // toucher encore = enlever
+        choisir(n); });
+      box.appendChild(b); });
+    return box;
+  }
+  // Recalcule le montant quand le total change ; oublie le % si le montant a été changé ou vidé
+  function pctSync(input, base){
+    if(input.value!==(input.dataset.auto||"")) input.dataset.pct="";
+    const p=Number(input.dataset.pct)||0;
+    if(p){ input.value=input.dataset.auto=String(Math.round(base*p/100)); }
+    const box=input.pctBox || input.previousElementSibling;
+    if(box && box.classList.contains("pct-rem")) box.querySelectorAll("button").forEach(b=>{ const q=Number(b.dataset.p); b.classList.toggle("on", !!p && (q ? q===p : [5,10,15,20,25,50].indexOf(p)===-1)); });
+  }
   function artTotal(){
     let tot=0; $("cf-arts").querySelectorAll(".art-row").forEach(r=>{ tot+=parseFloat(r.children[1].value)||0; });
     $("cf-total").textContent=money(tot);
+    pctSync($("cf-remise"), tot);
     const rm=remiseInput(tot);
     $("cf-net-row").hidden = !(rm>0);
     $("cf-net").textContent=money(tot-rm);
@@ -7979,6 +8009,7 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
   function pzTotal(){
     let tot=0; Object.values(PZ_CART).forEach(it=>{ if(it.base==null) it.base=it.prix; it.prix=pzPrix(it.base); tot += it.prix*it.qte; });
     const av=Math.max(0, parseFloat($("pz-avance").value)||0);
+    pctSync($("pz-remise"), tot);
     const rv=parseFloat(String($("pz-remise").value||"").replace(",", "."));
     const rm=(isNaN(rv)||rv<=0) ? 0 : Math.min(rv, tot);
     PZ_REMISE=rm;
@@ -7990,6 +8021,7 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
   }
   $("pz-avance").addEventListener("input", pzTotal);
   $("pz-remise").addEventListener("input", pzTotal);
+  $("pz-remise").before(pctRemise($("pz-remise"), ()=>pzTotal()));
   function pzMessage(o){
     const st=o.statut||"recu";
     const key="pm"+st.charAt(0).toUpperCase()+st.slice(1);
@@ -8043,7 +8075,7 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
     const o=Object.assign({ id:ref.id }, data);
     PRESS.unshift(o);
     if(avance>0) addMouv("recette","pressing",avance, t("pzTicket")+" "+fmtNum(o.numero)+" — "+nom, { commandeId:ref.id });
-    PZ_CART={}; PZ_EXPRESS=false; ["pz-nom","pz-tel","pz-avance","pz-remise","pz-retrait"].forEach(id=>{ $(id).value=""; });
+    PZ_CART={}; PZ_EXPRESS=false; $("pz-remise").dataset.pct=""; ["pz-nom","pz-tel","pz-avance","pz-remise","pz-retrait"].forEach(id=>{ $(id).value=""; });
     buildPzGrid();
     msg.textContent=t("pzCreated").replace("{n}", fmtNum(o.numero)); msg.className="msg ok show";
     setTimeout(()=>{ msg.classList.remove("show"); }, 4000);
@@ -8600,7 +8632,7 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
       $("cf-article").value=""; $("cf-prix").value=""; $("cf-notes").value="";
       setRecu("tissu"); $("cf-liv").value="";
       $("cf-new-name").value=""; $("cf-new-phone").value="";
-      $("cf-avance").value=""; $("cf-av-box").hidden=false; $("cf-remise").value="";
+      $("cf-avance").value=""; $("cf-av-box").hidden=false; $("cf-remise").value=""; $("cf-remise").dataset.pct="";
       buildArtRows([{ nom:"", prix:"" }]);
       CF_PH=[]; renderCfPh(); CF_NB=[]; $("cf-nb-st").textContent="";
       $("cf-depot").value=todayISO(); $("cf-done").checked=false; $("cf-done-row").hidden=false;
@@ -8627,6 +8659,7 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
     $("cf-prix").value=(o.prix||o.prix===0)?o.prix:"";
     $("cf-liv").value=o.livraison||"";
     $("cf-notes").value=o.notes||"";
+    $("cf-remise").dataset.pct="";
     $("cf-remise").value=(Number(o.remise)>0)?o.remise:"";
     buildArtRows(Array.isArray(o.articles) && o.articles.length ? o.articles : [{ nom:o.article||"", prix:(o.prix||o.prix===0)?((Number(o.prix)||0)+(Number(o.remise)||0)):"" }]);
     $("cf-depot").value=o.depot||""; $("cf-done-row").hidden=true;
@@ -8636,6 +8669,7 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
   }
 
   $("cf-remise").addEventListener("input", artTotal);
+  $("cf-remise").before(pctRemise($("cf-remise"), ()=>{ let s0=0; $("cf-arts").querySelectorAll(".art-row").forEach(r=>{ s0+=parseFloat(r.children[1].value)||0; }); return s0; }));
   $("cf-save").addEventListener("click", ()=>{
     const msg=$("cf-msg"); msg.classList.remove("show");
     let cid=$("cf-cliente").value;
@@ -10793,7 +10827,7 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
       GENRE_CF = d.genre==="homme" ? "homme" : "femme"; paintSegs(); fillClienteSelect();
       const sel=$("cf-cliente"); if(d.cliente && Array.prototype.some.call(sel.options, o=>o.value===d.cliente)) sel.value=d.cliente; toggleNewCliente();
       $("cf-new-name").value=d.name||""; if(sel.value==="__new") $("cf-new-phone").value=d.phone||"";
-      $("cf-liv").value=d.liv||""; $("cf-avance").value=d.avance||""; $("cf-remise").value=d.remise||""; if(Number(d.remise)>0) $("cf-more").open=true;
+      $("cf-liv").value=d.liv||""; $("cf-avance").value=d.avance||""; $("cf-remise").dataset.pct=""; $("cf-remise").value=d.remise||""; if(Number(d.remise)>0) $("cf-more").open=true;
       if(d.arts && d.arts.length) buildArtRows(d.arts);
       buildCmdGrid(d.mesures||{});
       const sg=document.querySelector('.seg[data-seg="cfgenre"]'); if(sg){ if(d.gdone) sg.dataset.done="1"; else delete sg.dataset.done; }
