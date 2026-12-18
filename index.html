@@ -5741,6 +5741,19 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
     });
     el.appendChild(lab); el.appendChild(sel);
   }
+  // Après un paiement de salaire : propose d'envoyer un message WhatsApp à l'employé (jamais envoyé tout seul)
+  function salWaAsk(sx, amt, mois){
+    try{
+      if(!sx || !sx.phone) return;
+      const L=(fr,en)=>LANG_UI==="en"?en:fr;
+      if(!confirm(L("Prévenir "+(sx.nom||"l'employé")+" sur WhatsApp que son salaire est payé ?","Tell "+(sx.nom||"the employee")+" on WhatsApp that the wage is paid?"))) return;
+      const shop=(BOUTIQUE&&BOUTIQUE.name)||"";
+      const txt=L("Bonjour "+(sx.nom||"")+", votre salaire de "+mois+" ("+money(amt)+") vous a été payé. Merci pour votre travail."+(shop?" — "+shop:""),
+                  "Hello "+(sx.nom||"")+", your wage for "+mois+" ("+money(amt)+") has been paid. Thank you for your work."+(shop?" — "+shop:""));
+      const num=waNumber(sx.phone); if(!num) return;
+      openWa(num, txt);
+    }catch(e){ console.error(e); }
+  }
   function renderImpayes(id, avant){
     const anchor=$(avant); if(!anchor) return;
     let box=document.getElementById(id);
@@ -5770,6 +5783,7 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
         // dépense comptée le jour du paiement (caisse d'aujourd'hui) ; « mois » dit quel salaire est réglé
         addMouv("depense","general",amt, t("fSalLabel")+" — "+nom+" — "+mois+(retard?L(" (en retard)"," (late)"):""), { categorie:t("catSalaires"), salId:x.sx.id, mois:x.mk });
         renderFinances(); renderWageRecap();
+        salWaAsk(x.sx, amt, mois);
       });
       const d=document.createElement("button"); d.type="button"; d.textContent=L("✓ Déjà payé","✓ Already paid");
       d.addEventListener("click", async ()=>{
@@ -5801,6 +5815,7 @@ const ART_KW=["shirt","shirts","dress","dresses","bag","bags","backpack","purse"
         if(isNaN(amt) || amt<=0){ alert(t("amountRequired")); return; }
         addMouv("depense", "general", amt, t("fSalLabel")+" — "+(sx.nom||"")+" — "+mlabel, { categorie:t("catSalaires"), salId:sx.id, mois:mk });
         renderFinances();
+        salWaAsk(sx, amt, mlabel);
       });
     });
     const f=document.createElement("div"); f.className="sub"; f.style.cssText="margin-top:10px;font-size:13px;color:var(--muted)";
